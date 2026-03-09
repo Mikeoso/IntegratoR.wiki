@@ -1,198 +1,126 @@
 # Getting Started
 
+This guide walks you through adding IntegratoR to an Azure Functions project and sending your first command to D365 Finance & Operations.
+
+> **Prerequisites:**
+> - .NET 10 SDK
+> - An Azure Functions project (isolated worker model)
+> - A D365 F&O environment with an Azure AD app registration that has OData access
+
+## Install the Package
+
+Add the `IntegratoR.Hosting` NuGet package to your Azure Functions project. It pulls in all framework layers as transitive dependencies:
+
 ```bash
-dotnet add package IntegratoR.Abstractions
-dotnet add package IntegratoR.Application
-dotnet add package IntegratoR.OData
-dotnet add package IntegratoR.OData.FO    # for D365 F&O
-dotnet add package IntegratoR.RELion      # for RELion API
+dotnet add package IntegratoR.Hosting
 ```
 
-`IntegratoR.Abstractions` and `IntegratoR.Application` are required. The others are optional depending on your integration target. Core dependencies (FluentResults, MediatR, FluentValidation) are pulled in transitively.
+## Configure Services
 
-## Configure the Connection
-
-Add an `ODataSettings` section to `appsettings.json`:
-
-```json
-{
-  "ODataSettings": {
-    "Url": "https://your-environment.operations.dynamics.com/data",
-    "AuthMode": "OAuth",
-    "ClientId": "your-azure-ad-app-id",
-    "ClientSecret": "your-client-secret",
-    "TenantId": "your-tenant-id",
-    "Resource": "https://your-environment.operations.dynamics.com"
-  }
-}
-```
-
-See [[Configuration]] for the full property reference and authentication modes.
-
-## Register Services
+In your `Program.cs`, register IntegratoR with a single call:
 
 ```csharp
-using IntegratoR.Application.Common.Extensions;
-using IntegratoR.OData.Common.Extensions;
-using IntegratoR.OData.FO.Common.Extensions;
+using System.Reflection;
 
 var host = new HostBuilder()
-    .ConfigureFunctionsWorkerDefaults()
+    .ConfigureFunctionsWebApplication()
     .ConfigureServices((context, services) =>
     {
-        services.AddApplicationServices();                          // MediatR pipeline, validators, cache, auth
-        services.AddODataClient(context.Configuration);             // OData HTTP client, Polly policies
-        services.AddODataClientFOProxy(context.Configuration);      // D365 F&O handlers
+        services.AddIntegratoR(context.Configuration, builder =>
+        {
+            // Register your project's MediatR handlers and validators
+            builder.AddConsumerHandlers(Assembly.GetExecutingAssembly());
+        });
     })
     .Build();
 
 host.Run();
 ```
 
-`AddApplicationServices()` must be called **first** — it registers MediatR pipeline behaviours in order: Logging -> Validation -> Caching -> Handler. See [[Azure-Functions-Host]] for a production-ready `Program.cs`.
+`AddIntegratoR` registers the full pipeline: MediatR behaviours (logging, validation, caching), the OData HTTP client with Polly resilience policies, OAuth authentication, and all built-in D365 F&O handlers.
 
-You can also configure programmatically instead of using `appsettings.json`:
+If you need to override settings programmatically:
 
 ```csharp
-services.AddODataClient(options =>
+services.AddIntegratoR(context.Configuration, builder =>
 {
-    options.Url = "https://your-environment.operations.dynamics.com/data";
-    options.AuthMode = ODataAuthMode.OAuth;
-    options.ClientId = "...";
-    options.ClientSecret = "...";
-    options.TenantId = "...";
-    options.Resource = "https://your-environment.operations.dynamics.com";
+    builder.AddConsumerHandlers(Assembly.GetExecutingAssembly());
+    builder.ConfigureOData(o => o.Timeout = 180);
+    builder.ConfigureFO(fo => fo.DimensionFormatName = "Default account");
 });
 ```
 
-## Define an Entity
+## Add Configuration
 
-```csharp
-using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
-using System.Text.Json.Serialization;
-using IntegratoR.Abstractions.Domain.Entities;
-using IntegratoR.OData.Common.Annotations;
+Add an `ODataSettings` section to your `local.settings.json` (or app settings in Azure):
 
-namespace MyProject.Domain.Entities;
-
-[Table("LedgerJournalHeaders")]
-public class LedgerJournalHeader : BaseEntity<string>
+```json
 {
-    [Key]
-    [JsonPropertyName("dataAreaId")]
-    public required string DataAreaId { get; set; }
-
-    [Key]
-    [JsonPropertyName("JournalBatchNumber")]
-    [ODataField(IgnoreOnCreate = true)]         // server-generated
-    public string? JournalBatchNumber { get; set; }
-
-    [JsonPropertyName("JournalName")]
-    public required string JournalName { get; set; }
-
-    [JsonPropertyName("Description")]
-    public required string Description { get; set; }
-
-    public override object[] GetCompositeKey()
-    {
-        return [DataAreaId, JournalBatchNumber ?? "null"];
-    }
+  "ODataSettings": {
+    "Url": "https://your-environment.operations.dynamics.com/data",
+    "ClientId": "<your-app-id>",
+    "ClientSecret": "<your-client-secret>",
+    "TenantId": "<your-tenant-id>",
+    "Resource": "https://your-environment.operations.dynamics.com"
+  }
 }
 ```
 
-See [[Entities]] for `BaseEntity<TKey>`, `ODataFieldAttribute`, and custom entity patterns.
+The framework reads `ODataSettings` and `FOSettings` sections automatically. See [Configure OData](Configure-OData) for the full settings reference.
 
-## Send a Command
+## Send Your First Command
+
+Inject `IMediator` into your Azure Function and send a command to create a journal header:
 
 ```csharp
+// injected via constructor: IMediator mediator
+
 var header = new LedgerJournalHeader
 {
-    DataAreaId = "USMF",
+    DataAreaId = "ps",
     JournalName = "GenJrn",
-    Description = "Monthly accruals - March 2026"
-};
-
-var command = new CreateCommand<LedgerJournalHeader>(header);
-Result<LedgerJournalHeader> result = await mediator.Send(command, cancellationToken);
-
-if (result.IsSuccess)
-{
-    LedgerJournalHeader created = result.Value;
-    // created.JournalBatchNumber is now "JBN-000431" (server-generated)
-}
-```
-
-`UpdateCommand<T>` and `DeleteCommand<T>` follow the same pattern. See [[Commands]] for details.
-
-## Run a Query
-
-```csharp
-// By composite key
-var query = new GetByKeyQuery<LedgerJournalHeader>(["USMF", "JBN-000431"]);
-Result<LedgerJournalHeader> result = await mediator.Send(query, cancellationToken);
-// result.Value contains the matching entity
-
-// By filter expression
-var filter = new GetByFilterQuery<LedgerJournalHeader>(
-    h => h.DataAreaId == "USMF" && h.JournalName == "GenJrn");
-Result<IEnumerable<LedgerJournalHeader>> results = await mediator.Send(filter, cancellationToken);
-// results.Value contains all matching entities
-```
-
-See [[Queries]] for filter syntax and return types.
-
-## What Just Happened
-
-The steps above assembled a working integration pipeline:
-
-1. **NuGet packages** brought in the framework and its dependencies (MediatR, FluentResults, FluentValidation, Polly).
-2. **`ODataSettings`** configured the HTTP connection and OAuth credentials for your D365 F&O environment.
-3. **`AddApplicationServices()`** registered the MediatR pipeline (Logging -> Validation -> Caching -> Handler), cache service, and OAuth authenticator.
-4. **`AddODataClient()`** registered the generic OData HTTP client with Polly retry/circuit-breaker policies.
-5. **`AddODataClientFOProxy()`** registered the D365 F&O-specific entity handlers and validators.
-6. **The entity** mapped C# properties to OData JSON fields, with `[ODataField(IgnoreOnCreate = true)]` excluding server-generated values from the POST payload.
-7. **`CreateCommand<T>`** sent the entity through the full pipeline — logging the request, validating the entity, then POSTing to D365 and returning a `Result<T>` with the server-populated fields.
-
-## When Things Go Wrong
-
-**Wrong credentials or expired secret:**
-
-```csharp
-Result<LedgerJournalHeader> result = await mediator.Send(command, cancellationToken);
-// result.IsFailed == true
-// result.GetError()?.Code    == "OData.AuthenticationFailed"
-// result.GetError()?.Message == "Failed to acquire OAuth token for resource ..."
-```
-
-Check that `ClientId`, `ClientSecret`, `TenantId`, and `Resource` in `ODataSettings` are correct. Secrets expire — rotate them in Azure Key Vault.
-
-**Missing or wrong `ODataSettings` section:**
-
-The host throws at startup if `Url` is null or empty. Double-check your `appsettings.json` section name matches `"ODataSettings"` exactly.
-
-**Entity validation failure:**
-
-```csharp
-var invalid = new LedgerJournalHeader
-{
-    DataAreaId = "USMF",
-    JournalName = "",           // empty — fails NotEmpty rule
-    Description = "Test"
+    Description = "Integration test journal"
 };
 
 Result<LedgerJournalHeader> result = await mediator.Send(
-    new CreateCommand<LedgerJournalHeader>(invalid), cancellationToken);
-// result.IsFailed          == true
-// result.GetError()?.Code  == "Validation.Error"
-// result.GetError()?.Type  == ErrorType.Validation
+    new CreateCommand<LedgerJournalHeader>(header),
+    cancellationToken).ConfigureAwait(false);
+
+if (result.IsSuccess)
+{
+    // JournalBatchNumber is server-generated and now populated
+    string batchNumber = result.Value.JournalBatchNumber!;
+}
+else
+{
+    IntegrationError? error = result.GetError();
+    logger.LogWarning("Create failed: {Code} - {Message}", error?.Code, error?.Message);
+}
 ```
 
-The pipeline short-circuits before reaching D365. See [[Error-Handling]] for the full error model.
+Every operation returns a `Result<T>` from FluentResults. You never need `try/catch` for business logic errors.
+
+## What Just Happened
+
+When you called `mediator.Send(...)`, the request passed through the MediatR pipeline in this order:
+
+1. **LoggingBehaviour** logged the request type and measured execution time
+2. **ValidationBehaviour** checked for any registered `FluentValidation` validators
+3. **CachingBehaviour** checked the cache (skipped for commands)
+4. **CreateCommandHandler** called `ODataService<T>.AddAsync`, which sent an HTTP POST to D365 F&O
+
+The `ODataAuthenticationHandler` automatically acquired an OAuth token and injected it as a Bearer header. If the request failed transiently, Polly retried it with exponential backoff.
+
+## When Things Go Wrong
+
+**"No service for type IService<LedgerJournalHeader>"** - You forgot to call `AddIntegratoR()` or `AddODataClient()` in your DI setup.
+
+**Result fails with a Validation error** - Check that the entity's required fields are populated. `LedgerJournalHeader` requires `DataAreaId`, `JournalName`, and `Description`.
+
+**401 Unauthorized** - Verify your `ClientId`, `ClientSecret`, and `TenantId` in `ODataSettings`. Ensure the app registration has the right API permissions in Azure AD.
 
 ## See Also
 
-- [[Azure-Functions-Host]] — production-ready host with Key Vault and Application Insights
-- [[Entities]] — entity definition patterns and `ODataFieldAttribute`
-- [[Commands]] — create, update, and delete operations
-- [[Configuration]] — full settings reference
+- [Define Entities](Define-Entities) to create your own entity classes
+- [Send Commands](Send-Commands) for update, delete, and batch operations
+- [Handle Errors](Handle-Errors) for the full error handling guide

@@ -1,37 +1,32 @@
 # IntegratoR
 
-.NET framework for building enterprise integration solutions targeting Microsoft Dynamics 365 Finance & Operations on Azure Functions.
+IntegratoR is a .NET framework for building integrations with Microsoft Dynamics 365 Finance & Operations via OData. It runs on Azure Functions and handles authentication, serialization, resilience, and error handling so you can focus on business logic.
 
-### Getting Started
+## Quick Start
 
-- [[Getting-Started|Get Started]] — Install, configure, and send your first command
-- [[Azure-Functions-Host|Set Up Azure Functions Host]] — Production-ready Azure Functions host setup
+Register all framework services with a single call:
 
-### Architecture
+```csharp
+services.AddIntegratoR(configuration);
+```
 
-- [[Architecture|Understand the Architecture]] — Layer diagram, dependency flow, and project mapping
+This registers the CQRS pipeline, OData client, authentication, Polly resilience policies, and D365 F&O handlers. See [Getting Started](Getting-Started) for the full setup walkthrough.
 
-### Guides
+## Guides
 
-- [[Entities|Define Entities]] — Model D365 entities with `BaseEntity<TKey>` and `ODataFieldAttribute`
-- [[Commands|Send Commands]] — Create, update, and delete entities via CQRS
-- [[Queries|Run Queries]] — Query by composite key or filter expression
-- [[Batch-Operations|Run Batch Operations]] — Bulk create, update, and delete
-- [[Error-Handling|Handle Errors]] — `Result<T>` pattern with `IntegrationError`
-- [[Validation|Validate Input]] — FluentValidation in the MediatR pipeline
-- [[Caching|Cache Results]] — Cache query results with `ICacheableQuery`
-- [[Resilience|Configure Resilience]] — Retry policies and circuit breaker configuration
-- [[Configuration|Configure Settings]] — OData, F&O, and RELion settings reference
-- [[D365-FO-Journals|Work with D365 F&O Journals]] — Ledger journals and financial dimensions
-- [[RELion|Integrate with RELion]] — RELion API integration
+| Guide | What you will learn |
+|-------|-------------------|
+| [Getting Started](Getting-Started) | Install packages, configure services, send your first command |
+| [Define Entities](Define-Entities) | Create entity classes that map to D365 data entities |
+| [Send Commands](Send-Commands) | Create, update, and delete records via MediatR commands |
+| [Run Queries](Run-Queries) | Retrieve records by key or filter, with optional caching |
+| [Handle Errors](Handle-Errors) | Use `Result<T>` and pattern matching instead of exceptions |
+| [Configure OData](Configure-OData) | Set up authentication, timeouts, retry and circuit breaker policies |
+| [Work with Dimensions](Work-with-Dimensions) | Build D365 financial dimension strings |
+| [Write Tests](Write-Tests) | Use TestKit assertions, fakes, and builders |
 
-### Reference
-
-- [[Extending-the-Pipeline|Extend the Pipeline]] — Custom commands and pipeline behaviours
-- [[Durable-Functions|Use Durable Functions]] — Durable Functions orchestration patterns
-- [[Testing|Write Tests]] — TestKit fakes and assertion helpers
+Start with [Getting Started](Getting-Started), then follow the guides in table order -- each builds on concepts from earlier pages.
 
 ## See Also
 
-- [IntegratoR on NuGet](https://www.nuget.org/packages?q=IntegratoR) — published packages
-- [[Getting-Started|Get Started]] — first steps for new users
+- [CLAUDE.md](https://github.com/Mikeoso/IntegratoR/blob/main/CLAUDE.md) for architecture overview and CLI commands
