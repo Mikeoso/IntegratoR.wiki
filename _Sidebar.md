@@ -14,7 +14,6 @@
 - [Cache Query Results](Cache-Query-Results)
 - [Work with Dimensions](Work-with-Dimensions)
 - [Run Smoke Tests](Run-Smoke-Tests)
-- [Integrate with RELion](Integrate-with-RELion)
 - [Extend the Pipeline](Extend-the-Pipeline)
 - [Test with TestKit](Test-with-TestKit)
 
@@ -25,7 +24,3 @@
 - [Known Limitations](Known-Limitations)
 - [Troubleshoot Common Issues](Troubleshoot-Common-Issues)
 - [Release Notes and Versioning](Release-Notes-and-Versioning)
-
----
-
-[Source on GitHub](https://github.com/Mikeoso/IntegratoR) · [NuGet](https://www.nuget.org/packages?q=IntegratoR)
